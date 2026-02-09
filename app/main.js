@@ -51,14 +51,21 @@ async function main() {
 
   // You can use print statements as follows for debugging, they'll be visible when running tests.
   console.error("Logs from your program will appear here!");
-  var choice = response.choices[0];
-  choice.message.tool_calls.forEach((tool_call) => {
-    if (tool_call.type === "function" && tool_call.function.name === "Read") {
-      const args = JSON.parse(tool_call.function.arguments);
-      const contents = fs.readFileSync(args.file_path, "utf8");
-      console.log(contents);
+  const choice = response.choices[0];
+  const toolCalls = choice.message?.tool_calls;
+  if (toolCalls && toolCalls.length > 0) {
+    for (const tool_call of toolCalls) {
+      if (tool_call.type === "function" && tool_call.function?.name === "Read") {
+        const args = JSON.parse(tool_call.function.arguments);
+        if (args?.file_path && fs.existsSync(args.file_path)) {
+          const contents = fs.readFileSync(args.file_path, "utf8");
+          console.log(contents);
+        } else {
+          console.error(`File not found: ${args?.file_path}`);
+        }
+      }
     }
-  });
+  }
   
 
   // TODO: Uncomment the lines below to pass the first stage
