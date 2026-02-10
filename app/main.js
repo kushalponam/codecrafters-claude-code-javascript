@@ -1,5 +1,6 @@
 import OpenAI from "openai";
 import fs from "fs";
+import { execSync } from "child_process";
 
 const tools = [
   {
@@ -39,6 +40,23 @@ const tools = [
         }
       }
     }
+  },
+  {
+    type: "function",
+    function: {
+      name: "Bash",
+      description: "Execute a shell command",
+      parameters: {
+        type: "object",
+        required: ["command"],
+        properties: {
+          command: {
+            type: "string",
+            description: "The command to execute"
+          }
+        }
+      }
+    }
   }
 ];
 
@@ -46,13 +64,11 @@ function handleToolCall(toolCall) {
   if (toolCall.type === "function" && toolCall.function?.name === "read_file") {
     const args = JSON.parse(toolCall.function.arguments);
     const filePath = args.file_path;
-    if (filePath && fs.existsSync(filePath)) 
-    {
+    if (filePath && fs.existsSync(filePath)) {
       const content = fs.readFileSync(filePath, "utf8");
       return { role: "tool", tool_call_id: toolCall.id, content };
-    } 
-    else 
-    {
+    }
+    else {
       return { role: "tool", tool_call_id: toolCall.id, content: `File not found: ${filePath}` };
     }
   }
@@ -63,10 +79,25 @@ function handleToolCall(toolCall) {
     if (filePath && content !== undefined) {
       fs.writeFileSync(filePath, content, "utf8");
       return { role: "tool", tool_call_id: toolCall.id, content: `File written: ${filePath}` };
-    } 
-    else 
-    {
+    }
+    else {
       return { role: "tool", tool_call_id: toolCall.id, content: `Invalid arguments for write_file` };
+    }
+  }
+  else if (toolCall.type === "function" && toolCall.function?.name === "Bash") {
+    const args = JSON.parse(toolCall.function.arguments);
+    const command = args.command;
+    if (command) {
+      try {
+        const output = execSync(command, { encoding: "utf8", timeout: 30000 });
+        return { role: "tool", tool_call_id: toolCall.id, content: output };
+      }
+      catch (error) {
+        return { role: "tool", tool_call_id: toolCall.id, content: `Error executing command: ${error.message}` };
+      }
+    }
+    else {
+      return { role: "tool", tool_call_id: toolCall.id, content: `Invalid arguments for Bash` };
     }
   }
   return { role: "tool", tool_call_id: toolCall.id, content: "Unknown tool" };
@@ -115,9 +146,8 @@ async function main() {
         console.error(`Tool ${toolCall.function.name}(${toolCall.function.arguments}) => ${toolMsg.content.substring(0, 100)}`);
         messages.push(toolMsg);
       }
-    } 
-    else 
-    {
+    }
+    else {
       // No tool calls — final text response
       console.log(message.content);
       break;
