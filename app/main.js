@@ -1,72 +1,41 @@
 import OpenAI from "openai";
 import fs from "fs";
 
-const client = new OpenAI({
-    apiKey: apiKey,
-    baseURL: baseURL,
-  });
-
-
 const tools = [
   {
     type: "function",
     function: {
-    name: "Read",
-    description: "Read and return the contents of a file",
-    parameters: {
-      type: "object",
-      properties: {
-        file_path: {
-          type: "string",
-          description: "The path to the file to read"
-        }
+      name: "read_file",
+      description: "Read and return the contents of a file",
+      parameters: {
+        type: "object",
+        properties: {
+          file_path: {
+            type: "string",
+            description: "The path to the file to read",
+          },
+        },
+        required: ["file_path"],
       },
-      required: ["file_path"]
-     }
     },
-  }
+  },
 ];
 
-async function callLLM(messages) {
-
-  const response = await client.chat.completions.create({
-    model: "anthropic/claude-haiku-4.5",
-    messages: messages,
-    tools : tools
-  });
-
-  if (!response.choices || response.choices.length === 0) {
-    throw new Error("no choices in response");
-  }
-
-  messages.push(response.choices[0].message);
-
-  return response;
-}
-
-async function getToolResponse(response){
-  const choice = response.choices[0];
-  const toolCalls = choice.message?.tool_calls;
-  let toolResponse = null;
-  if (toolCalls && toolCalls.length > 0) {
-    for (const tool_call of toolCalls) {
-      if (tool_call.type === "function" && tool_call.function?.name === "Read") {
-        const args = JSON.parse(tool_call.function.arguments);
-        if (args?.file_path && fs.existsSync(args.file_path)) {
-          toolResponse = fs.readFileSync(args.file_path, "utf8");
-          console.log(toolResponse);
-        } else {
-          console.error(`File not found: ${args?.file_path}`);
-        }
-      }
+function handleToolCall(toolCall) {
+  if (toolCall.type === "function" && toolCall.function?.name === "read_file") {
+    const args = JSON.parse(toolCall.function.arguments);
+    const filePath = args.file_path;
+    if (filePath && fs.existsSync(filePath)) 
+    {
+      const content = fs.readFileSync(filePath, "utf8");
+      return { role: "tool", tool_call_id: toolCall.id, content };
+    } 
+    else 
+    {
+      return { role: "tool", tool_call_id: toolCall.id, content: `File not found: ${filePath}` };
     }
   }
-
-  return {
-    role: 'tool',
-    toolCallId: toolCall.id,
-    content: toolResponse,
-  };
+  return { role: "tool", tool_call_id: toolCall.id, content: "Unknown tool" };
 }
 
 async function main() {
@@ -82,36 +51,44 @@ async function main() {
     throw new Error("error: -p flag is required");
   }
 
-  
+  const client = new OpenAI({ apiKey, baseURL });
+
   const messages = [
-    {
-      role: "user",
-      content: prompt
-    }
+    { role: "user", content: prompt },
   ];
 
-  // You can use print statements as follows for debugging, they'll be visible when running tests.
   console.error("Logs from your program will appear here!");
-  
-  
+
   const maxIterations = 10;
-  let iterationCount = 0;
-  while (iterationCount < maxIterations) {
-    iterationCount++;
-    const response = await callLLM(messages);
-    if (response.choices[0].message.toolCalls) 
-    {
-      messages.push(await getToolResponse(response));
+  for (let i = 0; i < maxIterations; i++) {
+    const response = await client.chat.completions.create({
+      model: "anthropic/claude-haiku-4.5",
+      messages,
+      tools,
+    });
+
+    if (!response.choices || response.choices.length === 0) {
+      throw new Error("No choices in response");
+    }
+
+    const message = response.choices[0].message;
+    messages.push(message);
+
+    const toolCalls = message.tool_calls;
+    if (toolCalls && toolCalls.length > 0) {
+      for (const toolCall of toolCalls) {
+        const toolMsg = handleToolCall(toolCall);
+        console.error(`Tool ${toolCall.function.name}(${toolCall.function.arguments}) => ${toolMsg.content.substring(0, 100)}`);
+        messages.push(toolMsg);
+      }
     } 
     else 
     {
+      // No tool calls — final text response
+      console.log(message.content);
       break;
     }
-    console.log(response.choices[0].message.content);
   }
-
-  // TODO: Uncomment the lines below to pass the first stage
-  
 }
 
 main();
