@@ -9,16 +9,37 @@ const tools = [
       description: "Read and return the contents of a file",
       parameters: {
         type: "object",
+        required: ["file_path"],
         properties: {
           file_path: {
             type: "string",
             description: "The path to the file to read",
           },
-        },
-        required: ["file_path"],
+        }
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "write_file",
+      description: "Write content to a file",
+      parameters: {
+        type: "object",
+        required: ["file_path", "content"],
+        properties: {
+          file_path: {
+            type: "string",
+            description: "The path of the file to write to"
+          },
+          content: {
+            type: "string",
+            description: "The content to write to the file"
+          }
+        }
+      }
+    }
+  }
 ];
 
 function handleToolCall(toolCall) {
@@ -33,6 +54,19 @@ function handleToolCall(toolCall) {
     else 
     {
       return { role: "tool", tool_call_id: toolCall.id, content: `File not found: ${filePath}` };
+    }
+  }
+  else if (toolCall.type === "function" && toolCall.function?.name === "write_file") {
+    const args = JSON.parse(toolCall.function.arguments);
+    const filePath = args.file_path;
+    const content = args.content;
+    if (filePath && content !== undefined) {
+      fs.writeFileSync(filePath, content, "utf8");
+      return { role: "tool", tool_call_id: toolCall.id, content: `File written: ${filePath}` };
+    } 
+    else 
+    {
+      return { role: "tool", tool_call_id: toolCall.id, content: `Invalid arguments for write_file` };
     }
   }
   return { role: "tool", tool_call_id: toolCall.id, content: "Unknown tool" };
